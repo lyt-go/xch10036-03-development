@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from app.seed import SEED_ROWS
+from app.seed_retest import AUX_SEED
 
 
 class Store:
@@ -34,29 +35,41 @@ class Store:
                     for name, rows in SEED_ROWS.items()
                 ],
             )
+            # 辅助业务对象（加载工况、复测单）单独成表，不进入模块清单与概览统计。
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS aux_records (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
+            )
+            db.executemany(
+                "INSERT OR IGNORE INTO aux_records VALUES (?,?)",
+                [
+                    (name, json.dumps(rows, ensure_ascii=False))
+                    for name, rows in AUX_SEED.items()
+                ],
+            )
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
     @contextmanager
     def edit(self, module):
+        table = "aux_records" if module in AUX_SEED else "modules"
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
+            records = self.read(db, module, table=table)
             token = self.active.set((db, module, records))
             try:
                 yield
                 db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
+                    f"UPDATE {table} SET records=? WHERE name=?",
                     (json.dumps(records, ensure_ascii=False), module),
                 )
             finally:
                 self.active.reset(token)
 
     @staticmethod
-    def read(db, module):
+    def read(db, module, table="modules"):
         row = db.execute(
-            "SELECT records FROM modules WHERE name=?", (module,)
+            f"SELECT records FROM {table} WHERE name=?", (module,)
         ).fetchone()
         return json.loads(row[0]) if row else []
 
@@ -67,9 +80,11 @@ class Store:
         active = self.active.get()
         if active:
             db, current, records = active
-            return records if module == current else self.read(db, module)
+            if module == current:
+                return records
+            return self.read(db, module, table="aux_records" if module in AUX_SEED else "modules")
         with closing(self.connect()) as db:
-            return self.read(db, module)
+            return self.read(db, module, table="aux_records" if module in AUX_SEED else "modules")
 
     def find(self, module, entry_id):
         return next((row for row in self.rows(module) if row["id"] == entry_id), None)

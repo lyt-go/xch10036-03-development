@@ -99,3 +99,153 @@ export async function fetchSensorDataChain(sensorNo: string): Promise<{
   if (!response.ok) throw new Error('传感器关联数据读取失败')
   return await response.json()
 }
+
+// ===== 荷载试验复测：对照板、复测单、维修待办 =====
+
+export type RetestCondition = {
+  id: number
+  工况编号: string
+  试验记录ID: number
+  对应桥梁: string
+  区段: string
+  加载工况: string
+  加载位置: string
+  工况版本: string
+  版本序号: number
+  轮次: string
+  最大挠度: string
+  残余变形: string
+  更正说明: string
+  替代工况: string
+  提出人: string
+  记录日期: string
+  是否当前: boolean
+  被替代: boolean
+  是否选中: boolean
+  复测单: string | null
+  复测单状态: string | null
+  是否更正版: boolean
+  可发单: boolean
+  不可安排原因: string
+}
+
+export type RetestScope = {
+  工况沿革: Array<Record<string, unknown>>
+  本单提出轮次: string
+  本单最大挠度: string
+  本单残余变形: string
+  同试验未选中工况: Array<Record<string, unknown>>
+  说明: string
+}
+
+export type RetestOrder = {
+  id: number
+  单号: string
+  状态: string
+  对应试验: string
+  试验记录ID: number
+  对应桥梁: string
+  区段: string
+  加载工况: string
+  加载位置: string
+  工况编号: string
+  工况版本: string
+  提出轮次: string
+  最大挠度: string
+  残余变形: string
+  提交人: string
+  接收人: string
+  领工时间: string
+  定位验收时间: string
+  定位结论: string
+  加载安排: string
+  重领单号: string
+  原单号: string
+  是否重领单: boolean
+  重领检查: string[]
+  关联方案: string
+  纳入范围: boolean
+  已更正: boolean
+  可执行动作: string[]
+  承接范围: string[]
+  未领取范围: string[]
+  仍由接手人负责: string[]
+  需按更正工况重领: string[]
+  下一次加载归属: string
+  交接说明: string
+  冲突提示: string
+  原定位可先结: boolean
+  更正后工况: RetestCondition | null
+  提出依据: RetestScope
+}
+
+export type RetestBoard = {
+  ok: boolean
+  message: string
+  test: Record<string, unknown> | null
+  spans: string[]
+  conditions: RetestCondition[]
+  orders: RetestOrder[]
+  selected_condition: RetestCondition | null
+  selected_span: string | null
+  unselected_conditions: string[]
+  rule: string
+}
+
+export async function fetchRetestBoard(testId: number, span?: string, selected?: string): Promise<RetestBoard> {
+  const query = new URLSearchParams({ test_id: String(testId) })
+  if (span) query.set('span', span)
+  if (selected) query.set('selected', selected)
+  const response = await request(`/api/retest/board?${query}`)
+  if (!response.ok) throw new Error('加载工况对照板读取失败')
+  return await response.json()
+}
+
+export async function createRetestOrder(
+  testId: number, conditionId: string, span: string, submitter = '试验员',
+): Promise<{ ok: boolean; duplicate?: boolean; message: string; order: RetestOrder | null }> {
+  const response = await request('/api/retest/orders', {
+    method: 'POST',
+    body: JSON.stringify({ test_id: testId, condition_id: conditionId, span, submitter }),
+  })
+  return await response.json()
+}
+
+export async function runRetestAction(
+  orderId: number, action: string,
+  payload: { receiver?: string; plan_no?: string; remark?: string } = {},
+): Promise<{ ok: boolean; message: string; order: RetestOrder | null }> {
+  const response = await request(`/api/retest/orders/${orderId}/actions`, {
+    method: 'POST',
+    body: JSON.stringify({ action, ...payload }),
+  })
+  return await response.json()
+}
+
+export async function fetchRetestTodo(params: { bridge?: string; plan_no?: string } = {}): Promise<{
+  ok: boolean
+  orders: RetestOrder[]
+  claimed: RetestOrder[]
+  pending_count: number
+  total: number
+  message: string
+}> {
+  const query = new URLSearchParams()
+  if (params.bridge) query.set('bridge', params.bridge)
+  if (params.plan_no) query.set('plan_no', params.plan_no)
+  const response = await request(`/api/retest/todo?${query}`)
+  if (!response.ok) throw new Error('维修待办读取失败')
+  return await response.json()
+}
+
+export async function fetchRepairPanel(planRef: string): Promise<{
+  ok: boolean
+  plan: Record<string, unknown> | null
+  orders: RetestOrder[]
+  todo: { orders: RetestOrder[]; pending_count: number; message: string }
+  message: string
+}> {
+  const response = await request(`/api/retest/plans/${encodeURIComponent(planRef)}/panel`)
+  if (!response.ok) throw new Error('维修方案复测联动读取失败')
+  return await response.json()
+}

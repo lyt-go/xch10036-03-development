@@ -109,6 +109,13 @@
       </div>
     </div>
 
+    <RetestBoard v-if="meta.key === 'load_test'" :tests="rows" />
+    <RetestTodo
+      v-if="meta.key === 'repair_plan'"
+      ref="todoRef"
+      :bridges="repairBridges"
+    />
+
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
@@ -144,6 +151,8 @@ import {
   fetchCrossRefs,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+import RetestBoard from '@/components/RetestBoard.vue'
+import RetestTodo from '@/components/RetestTodo.vue'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -155,6 +164,8 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const todoRef = ref<InstanceType<typeof RetestTodo> | null>(null)
+const repairBridges = ref<string[]>([])
 
 const expandedRow = ref<number | null>(null)
 const crossRefs = ref<{
@@ -235,6 +246,7 @@ async function runAction(action: string, row: EntryRow) {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
     await reload()
+    if (meta.key === 'repair_plan') todoRef.value?.reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
   }
@@ -249,9 +261,15 @@ async function reload() {
     if (current !== requestNumber) return
     rows.value = payload.items
     total.value = payload.total
+    if (meta.key === 'repair_plan') void loadRepairBridges()
   } catch (error) {
     if (current === requestNumber) errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }
+}
+
+async function loadRepairBridges() {
+  const bridges = await listEntries('bridge_register')
+  repairBridges.value = bridges.items.map((row) => String(row['桥梁名称'] ?? '')).filter(Boolean)
 }
 
 onMounted(reload)
